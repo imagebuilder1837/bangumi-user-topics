@@ -2,28 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { setup, tick, hit, envelope } from "./support/posts-page.mjs";
 
-function clock() {
-  let now = 0,
-    id = 0;
-  const waiting = new Map();
-  return {
-    now: () => now,
-    setTimeout: (fn, ms) => {
-      waiting.set(++id, { fn, at: now + ms });
-      return id;
-    },
-    clearTimeout: (key) => waiting.delete(key),
-    advance(ms) {
-      now += ms;
-      for (const [key, task] of [...waiting]) {
-        if (task.at <= now) {
-          waiting.delete(key);
-          task.fn();
-        }
-      }
-    },
-  };
-}
+import { clock } from "./support/clock.mjs";
 
 const response = (url, count) => {
   const offset = Number(url.searchParams.get("offset"));

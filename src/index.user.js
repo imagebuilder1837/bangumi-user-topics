@@ -635,12 +635,83 @@
   const headFingerprint = (items) =>
     JSON.stringify(items.map(({ data, received, ...item }) => item));
 
-  // Storage is optional. Resolve the property inside the guard: even accessing
-  // window.localStorage can throw when browser policy disallows persistence.
-  function createTopicCache(getStorage, { user, origin }) {
-    const key = (kind) =>
+  // One instance belongs to a document; user sessions share its connection.
+  function createTopicCache(
+    getIndexedDB,
+    {
+      setTimeout: delay = globalThis.setTimeout,
+      clearTimeout: cancel = globalThis.clearTimeout,
+    } = {},
+  ) {
+    let connection,
+      database,
+      disabled = false;
+    const unavailable = () => new Error("缓存存储不可用");
+    function disable() {
+      disabled = true;
+      database?.close();
+      database = null;
+    }
+    function deadline(operation) {
+      return new Promise((resolve, reject) => {
+        const timer = delay(() => {
+          disable();
+          reject(unavailable());
+        }, 2000);
+        operation.then(
+          (value) => {
+            cancel(timer);
+            resolve(value);
+          },
+          (error) => {
+            cancel(timer);
+            reject(error);
+          },
+        );
+      });
+    }
+    function connect() {
+      if (disabled) return Promise.reject(unavailable());
+      return (connection ||= deadline(
+        new Promise((resolve, reject) => {
+          const request = getIndexedDB().open("bangumi-user-topics", 1);
+          request.onupgradeneeded = () => {
+            if (disabled) request.transaction.abort();
+            else request.result.createObjectStore("streams");
+          };
+          request.onsuccess = () => {
+            const opened = request.result;
+            if (disabled) {
+              opened.close();
+              reject(unavailable());
+              return;
+            }
+            database = opened;
+            opened.onversionchange = () => {
+              opened.close();
+              if (database === opened) database = connection = null;
+            };
+            resolve(opened);
+          };
+          request.onerror = () => reject(request.error);
+        }),
+      ).catch((error) => {
+        disable();
+        throw error;
+      }));
+    }
+    async function transaction(mode, action) {
+      const database = await connect();
+      return new Promise((resolve, reject) => {
+        const tx = database.transaction("streams", mode);
+        const request = action(tx.objectStore("streams"));
+        tx.oncomplete = () => resolve(request.result);
+        tx.onabort = () => reject(tx.error || new Error("缓存事务已中止"));
+      });
+    }
+    const key = ({ user, kind }) =>
       `bangumi-user-topics:stream:${encodeURIComponent(user)}:${kind}`;
-    const normalize = (data, kind) =>
+    const normalize = (data, kind, origin) =>
       normalizeBatch(
         {
           data,
@@ -655,9 +726,12 @@
         { offset: 0, limit: data.length, origin, kind },
       );
     return {
-      read(kind) {
+      async read(identity) {
+        const { user, kind, origin } = identity;
         try {
-          const record = JSON.parse(getStorage().getItem(key(kind)));
+          const record = await deadline(
+            transaction("readonly", (store) => store.get(key(identity))),
+          );
           if (
             record?.version !== 1 ||
             record.user !== user ||
@@ -677,8 +751,8 @@
               (record.offset !== 0 || record.rows.length || !record.exhausted))
           )
             return null;
-          const rows = normalize(record.rows, kind);
-          const head = normalize(record.head, kind);
+          const rows = normalize(record.rows, kind, origin);
+          const head = normalize(record.head, kind, origin);
           const identities = new Set(rows.map((item) => item.key));
           const initial = new Map();
           for (const item of head)
@@ -700,20 +774,20 @@
           return null;
         }
       },
-      write(kind, stream, goal) {
+      async write(identity, stream, goal) {
         try {
-          getStorage().setItem(
-            key(kind),
-            JSON.stringify({
-              version: 1,
-              user,
-              kind,
-              goal,
-              rows: stream.rows.map((item) => item.data),
-              head: stream.head.map((item) => item.data),
-              offset: stream.offset,
-              exhausted: stream.exhausted,
-            }),
+          const record = {
+            version: 1,
+            user: identity.user,
+            kind: identity.kind,
+            goal,
+            rows: stream.rows.map((item) => ({ ...item.data })),
+            head: stream.head.map((item) => ({ ...item.data })),
+            offset: stream.offset,
+            exhausted: stream.exhausted,
+          };
+          await transaction("readwrite", (store) =>
+            store.put(record, key(identity)),
           );
           return null;
         } catch {
@@ -773,6 +847,7 @@
           dirty: false,
           cached: false,
           storageWarning: null,
+          saveAttempt: 0,
         },
       ]),
     );
@@ -800,13 +875,22 @@
       ]),
     );
     let received = 0;
-    for (const kind of kinds) {
-      const record = cache?.read(kind);
-      if (!record) continue;
-      Object.assign(streams[kind], record, { checked: false, cached: true });
-      for (const item of record.rows) {
-        item.received = received++;
-      }
+    const restorations = new Map();
+    function restore(kind) {
+      if (!restorations.has(kind))
+        restorations.set(
+          kind,
+          (async () => {
+            const record = await cache?.read({ user, kind, origin });
+            if (!record) return;
+            Object.assign(streams[kind], record, {
+              checked: false,
+              cached: true,
+            });
+            for (const item of record.rows) item.received = received++;
+          })(),
+        );
+      return restorations.get(kind);
     }
     let foreground = null;
     function setForeground(category) {
@@ -1020,8 +1104,13 @@
         invalidate(kind);
       }
       if (stream.dirty) {
-        stream.storageWarning = cache?.write(kind, stream, goal) || null;
         stream.dirty = false;
+        const attempt = ++stream.saveAttempt;
+        cache?.write({ user, kind }, stream, goal).then((error) => {
+          if (attempt !== stream.saveAttempt) return;
+          stream.storageWarning = error;
+          notify();
+        });
       }
       notify();
       return true;
@@ -1204,10 +1293,11 @@
           notify();
         });
     }
-    function prepare(category, page, retry = false) {
+    async function prepare(category, page, retry = false) {
       const view = views[category];
       if (!view || !Number.isInteger(page) || page < 1)
         throw new Error("无效分类或页码");
+      await Promise.all(requiredKinds(category).map(restore));
       const goal = 100 + 100 * Math.floor((page + 6) / 10);
       const higher = goal > view.goal;
       view.goal = Math.max(view.goal, goal);
@@ -1483,7 +1573,10 @@
   };
 
   // Application boundary: a real Window and one replaceable network boundary.
-  function start(window, { fetch = window.fetch.bind(window), timers } = {}) {
+  function start(
+    window,
+    { fetch = window.fetch.bind(window), timers, cacheTimers } = {},
+  ) {
     const { document } = window;
     const entryHost = inspectEntry(window);
     if (!entryHost) return;
@@ -1507,6 +1600,7 @@
       now: timers?.now,
       delay: timers?.setTimeout,
     });
+    const cache = createTopicCache(() => window.indexedDB, cacheTimers);
     const sessions = new Map();
     let session = null;
     anchor.addEventListener("click", (event) => {
@@ -1542,10 +1636,7 @@
         user: host.user,
         origin: window.location.origin,
         scheduler,
-        cache: createTopicCache(() => window.localStorage, {
-          user: host.user,
-          origin: window.location.origin,
-        }),
+        cache,
         onChange: refresh,
       });
       const states = Object.fromEntries(

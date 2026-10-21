@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
+import { IDBFactory } from "fake-indexeddb";
 import { start } from "../../src/entry.mjs";
 
 export const html = readFileSync(
@@ -7,8 +8,12 @@ export const html = readFileSync(
   "utf8",
 );
 export const tick = async () => {
-  for (let i = 0; i < 6; i++)
+  for (let i = 0; i < 6; i++) {
     await new Promise((resolve) => setTimeout(resolve, 0));
+    // IndexedDB dispatches request and transaction events in separate tasks.
+    for (let task = 0; task < 8; task++)
+      await new Promise((resolve) => setImmediate(resolve));
+  }
 };
 export const hit = (id, extras = {}) => ({
   id,
@@ -32,6 +37,7 @@ export function setup({
   markup = html,
   fetchOverride,
   beforeStart = () => {},
+  cacheTimers,
   // Most fixtures need completed retry cycles, not real seconds of wall time.
   // Timing-specific tests inject a manual clock instead.
   timers = {
@@ -53,8 +59,15 @@ export function setup({
     );
     return { ok: true, json: async () => result };
   };
-  beforeStart(dom.window);
-  start(dom.window, { fetch: fetchOverride || fetch, timers });
+  Object.defineProperty(dom.window, "indexedDB", {
+    configurable: true,
+    value: new IDBFactory(),
+  });
+  const ready = beforeStart(dom.window);
+  const launch = () =>
+    start(dom.window, { fetch: fetchOverride || fetch, timers, cacheTimers });
+  if (ready?.then) ready.then(launch);
+  else launch();
   return {
     window: dom.window,
     document: dom.window.document,

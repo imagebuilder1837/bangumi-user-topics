@@ -11,7 +11,7 @@
 
 ## 环境与脚本
 
-- 测试使用 Node 内置 `node:test`；DOM 行为使用 jsdom。测试按维护源职责组织，交付测试检查构建后的 userscript。
+- 测试使用 Node 内置 `node:test`；DOM 行为使用 jsdom，IndexedDB 边界使用 fake-indexeddb。测试按维护源职责组织，交付测试检查构建后的 userscript。
 - 项目脚本：`npm run build`、`npm run format`、`npm run format:check`、`npm run test`、`npm run check`。
 - 每次提交前在最终变更状态运行 `npm run check`；失败修复后重新运行。不得声称未运行的检查已通过。
 - 提交信息遵循 Conventional Commits，例如 `feat(feed): merge group and subject topics`。

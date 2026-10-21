@@ -15,7 +15,7 @@ const categories = {
 // Application boundary: a real Window and one replaceable network boundary.
 export function start(
   window,
-  { fetch = window.fetch.bind(window), timers } = {},
+  { fetch = window.fetch.bind(window), timers, cacheTimers } = {},
 ) {
   const { document } = window;
   const entryHost = inspectEntry(window);
@@ -40,6 +40,7 @@ export function start(
     now: timers?.now,
     delay: timers?.setTimeout,
   });
+  const cache = createTopicCache(() => window.indexedDB, cacheTimers);
   const sessions = new Map();
   let session = null;
   anchor.addEventListener("click", (event) => {
@@ -75,10 +76,7 @@ export function start(
       user: host.user,
       origin: window.location.origin,
       scheduler,
-      cache: createTopicCache(() => window.localStorage, {
-        user: host.user,
-        origin: window.location.origin,
-      }),
+      cache,
       onChange: refresh,
     });
     const states = Object.fromEntries(

@@ -51,6 +51,7 @@ export function createTopicFeed(
         dirty: false,
         cached: false,
         storageWarning: null,
+        saveAttempt: 0,
       },
     ]),
   );
@@ -78,13 +79,22 @@ export function createTopicFeed(
     ]),
   );
   let received = 0;
-  for (const kind of kinds) {
-    const record = cache?.read(kind);
-    if (!record) continue;
-    Object.assign(streams[kind], record, { checked: false, cached: true });
-    for (const item of record.rows) {
-      item.received = received++;
-    }
+  const restorations = new Map();
+  function restore(kind) {
+    if (!restorations.has(kind))
+      restorations.set(
+        kind,
+        (async () => {
+          const record = await cache?.read({ user, kind, origin });
+          if (!record) return;
+          Object.assign(streams[kind], record, {
+            checked: false,
+            cached: true,
+          });
+          for (const item of record.rows) item.received = received++;
+        })(),
+      );
+    return restorations.get(kind);
   }
   let foreground = null;
   function setForeground(category) {
@@ -294,8 +304,13 @@ export function createTopicFeed(
       invalidate(kind);
     }
     if (stream.dirty) {
-      stream.storageWarning = cache?.write(kind, stream, goal) || null;
       stream.dirty = false;
+      const attempt = ++stream.saveAttempt;
+      cache?.write({ user, kind }, stream, goal).then((error) => {
+        if (attempt !== stream.saveAttempt) return;
+        stream.storageWarning = error;
+        notify();
+      });
     }
     notify();
     return true;
@@ -470,10 +485,11 @@ export function createTopicFeed(
         notify();
       });
   }
-  function prepare(category, page, retry = false) {
+  async function prepare(category, page, retry = false) {
     const view = views[category];
     if (!view || !Number.isInteger(page) || page < 1)
       throw new Error("无效分类或页码");
+    await Promise.all(requiredKinds(category).map(restore));
     const goal = 100 + 100 * Math.floor((page + 6) / 10);
     const higher = goal > view.goal;
     view.goal = Math.max(view.goal, goal);

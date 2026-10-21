@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { setup, tick, hit, envelope, html } from "./support/posts-page.mjs";
+import { databaseRecords, abortWrites } from "./support/cache-database.mjs";
 
 const titles = (app) =>
   [
@@ -10,15 +11,9 @@ const titles = (app) =>
   ].map((node) => node.textContent);
 const rows = (offset, limit, extras = {}) =>
   Array.from({ length: limit }, (_, i) => hit(offset + i + 1, extras));
-const stored = (app) => {
-  const storage = app.window.localStorage;
-  return Array.from({ length: storage.length }, (_, i) => storage.key(i)).map(
-    (key) => [key, storage.getItem(key)],
-  );
-};
-const restore = (records) => (window) => {
-  for (const [key, value] of records) window.localStorage.setItem(key, value);
-};
+const stored = (app) => databaseRecords(app.window.indexedDB);
+const restore = (records) => (window) =>
+  databaseRecords(window.indexedDB, records);
 const navigate = (app, hash) => {
   app.window.location.hash = hash;
   app.window.dispatchEvent(new app.window.HashChangeEvent("hashchange"));
@@ -44,7 +39,7 @@ async function seed(t, hash = "#posts/group", respond, pages = []) {
     app.document.querySelector(`[data-page-link='${page}']`).click();
     await tick();
   }
-  return stored(app);
+  return await stored(app);
 }
 
 test("successful prefixes display immediately in a new document and an equal head needs no further requests", async (t) => {
@@ -109,7 +104,7 @@ test("changed display fields rebuild from the checked head and replace only afte
   await tick();
   assert.equal(titles(app)[0], "Topic 1");
   assert.equal(typeof release, "function");
-  assert.deepEqual(stored(app), records);
+  assert.deepEqual(await stored(app), records);
   release();
   await tick();
   assert.equal(titles(app)[0], "Updated");
@@ -120,7 +115,7 @@ test("changed display fields rebuild from the checked head and replace only afte
   );
   const reloaded = setup({
     url: "https://bgm.tv/user/sai/blog#posts/group",
-    beforeStart: restore(stored(app)),
+    beforeStart: restore(await stored(app)),
     respond: (offset, limit) =>
       envelope(
         rows(offset, limit, { title: "Updated", replyCount: 7 }),
@@ -262,7 +257,7 @@ test("failed cold targets and failed expansions never persist successful partial
   t.after(() => cold.dom.window.close());
   await tick();
   assert.equal(titles(cold)[0], "Topic 1");
-  assert.equal(stored(cold).length, 0);
+  assert.equal((await stored(cold)).length, 0);
 
   const records = await seed(t);
   const expansion = setup({
@@ -279,10 +274,10 @@ test("failed cold targets and failed expansions never persist successful partial
     expansion.document.querySelector("[role=status]").textContent,
     /无效/,
   );
-  assert.deepEqual(stored(expansion), records);
+  assert.deepEqual(await stored(expansion), records);
   const reloaded = setup({
     url: "https://bgm.tv/user/sai/blog#posts/group",
-    beforeStart: restore(stored(expansion)),
+    beforeStart: restore(await stored(expansion)),
     respond: (offset, limit) => envelope(rows(offset, limit), offset, limit),
   });
   t.after(() => reloaded.dom.window.close());
@@ -307,7 +302,7 @@ test("a failed rebuild keeps the old cache and explicit retry resumes the draft 
   t.after(() => app.dom.window.close());
   await tick();
   assert.equal(titles(app)[0], "Topic 1");
-  assert.deepEqual(stored(app), records);
+  assert.deepEqual(await stored(app), records);
   assert.match(
     app.document.querySelector("[role=status]").textContent,
     /缓存更新失败/,
@@ -356,7 +351,7 @@ test("rebuilding honors page 13's 200-item and page 14's 300-item targets before
     await tick();
   }
   assert.equal(titles(app)[0], "Topic 131");
-  assert.deepEqual(stored(app), records);
+  assert.deepEqual(await stored(app), records);
   const focus = app.document.querySelector(
     "[data-user-topics-view] .entry-list a",
   );
@@ -406,7 +401,7 @@ test("a smaller rebuilt prefix drops the old tail and natural exhaustion clamps 
   assert.equal(app.document.querySelector("[data-next]"), null);
   const reloaded = setup({
     url: "https://bgm.tv/user/sai/blog#posts/group",
-    beforeStart: restore(stored(app)),
+    beforeStart: restore(await stored(app)),
     respond: (offset, limit) =>
       envelope(rows(0, 15, { title: "Short" }), offset, limit),
   });
@@ -542,22 +537,20 @@ test("a shared rebuild cannot publish or persist a lower category target while a
   releaseFirst();
   await tick();
   assert.equal(typeof failNext, "function");
-  assert.deepEqual(stored(app), records);
+  assert.deepEqual(await stored(app), records);
   failNext();
   await tick();
   assert.equal(titles(app)[0], "Topic 16");
-  assert.deepEqual(stored(app), records);
+  assert.deepEqual(await stored(app), records);
 });
 
 test("network success still updates memory when storage writes fail and leaves the old disk cache intact", async (t) => {
   const records = await seed(t);
   const app = setup({
     url: "https://bgm.tv/user/sai/blog#posts/group",
-    beforeStart: (window) => {
-      restore(records)(window);
-      window.Storage.prototype.setItem = () => {
-        throw new Error("full");
-      };
+    beforeStart: async (window) => {
+      await restore(records)(window);
+      abortWrites(window);
     },
     respond: (offset, limit) =>
       envelope(rows(offset, limit, { title: "Memory update" }), offset, limit),
@@ -569,14 +562,14 @@ test("network success still updates memory when storage writes fail and leaves t
     app.document.querySelector("[role=status]").textContent,
     /缓存保存失败/,
   );
-  assert.deepEqual(stored(app), records);
+  assert.deepEqual(await stored(app), records);
 });
 
-test("blocked localStorage property access degrades to normal memory browsing", async (t) => {
+test("blocked IndexedDB property access degrades to normal memory browsing", async (t) => {
   const app = setup({
     url: "https://bgm.tv/user/sai/blog#posts/group",
     beforeStart: (window) =>
-      Object.defineProperty(window, "localStorage", {
+      Object.defineProperty(window, "indexedDB", {
         get() {
           throw new Error("blocked");
         },
@@ -638,7 +631,7 @@ test("replies persist independently, verify once and rebuild changed excerpts wi
   );
   const reloaded = setup({
     url: "https://bgm.tv/user/sai/blog#posts/replies",
-    beforeStart: restore(stored(app)),
+    beforeStart: restore(await stored(app)),
     respond: (offset, limit) =>
       envelope(replyRows(offset, limit, "New excerpt"), offset, limit),
   });
@@ -762,7 +755,7 @@ test("successful rebuilding discards a larger old tail instead of scanning merel
   assert.equal(app.document.querySelector("[data-page-link='11']"), null);
   const reloaded = setup({
     url: "https://bgm.tv/user/sai/blog#posts/group",
-    beforeStart: restore(stored(app)),
+    beforeStart: restore(await stored(app)),
     respond: (offset, limit) =>
       envelope(rows(offset, limit, { title: "New prefix" }), offset, limit),
   });
@@ -970,11 +963,9 @@ test("all topics reports storage failure even when another source also fails to 
   const records = await seed(t, "#posts");
   const app = setup({
     url: "https://bgm.tv/user/sai/blog#posts",
-    beforeStart: (window) => {
-      restore(records)(window);
-      window.Storage.prototype.setItem = () => {
-        throw new Error("full");
-      };
+    beforeStart: async (window) => {
+      await restore(records)(window);
+      abortWrites(window);
     },
     respond: (offset, limit, url) => {
       const group = url.pathname.endsWith("group-topics");
@@ -1061,7 +1052,7 @@ test("a lower consumer already in the same round cannot persist before its origi
   release100();
   await tick();
   assert.equal(typeof release150, "function");
-  assert.deepEqual(stored(app), records);
+  assert.deepEqual(await stored(app), records);
   assert.doesNotMatch(
     app.document.querySelector("[role=status]").textContent,
     /失败|无效/,
@@ -1069,11 +1060,13 @@ test("a lower consumer already in the same round cannot persist before its origi
   release150();
   await tick();
   assert.equal(
-    JSON.parse(stored(app).find(([key]) => key.endsWith(":group"))[1]).goal,
+    JSON.parse((await stored(app)).find(([key]) => key.endsWith(":group"))[1])
+      .goal,
     200,
   );
   assert.equal(
-    JSON.parse(stored(app).find(([key]) => key.endsWith(":subject"))[1]).goal,
+    JSON.parse((await stored(app)).find(([key]) => key.endsWith(":subject"))[1])
+      .goal,
     100,
   );
 });
@@ -1117,7 +1110,8 @@ test("a smaller category cannot lower a source's failed target and retry the sam
   app.document.querySelector("[data-page-link='14']").click();
   await tick();
   assert.equal(
-    JSON.parse(stored(app).find(([key]) => key.endsWith(":group"))[1]).goal,
+    JSON.parse((await stored(app)).find(([key]) => key.endsWith(":group"))[1])
+      .goal,
     300,
   );
 });
@@ -1164,7 +1158,8 @@ test("another source's failure cannot poison an independently usable cached sour
   app.document.querySelector("[data-page-link='4']").click();
   await tick();
   assert.equal(
-    JSON.parse(stored(app).find(([key]) => key.endsWith(":group"))[1]).goal,
+    JSON.parse((await stored(app)).find(([key]) => key.endsWith(":group"))[1])
+      .goal,
     200,
   );
   assert.equal(
@@ -1219,11 +1214,13 @@ test("ordinary cached expansion still commits its completed source and higher ta
   releaseGroup();
   await tick();
   assert.equal(
-    JSON.parse(stored(app).find(([key]) => key.endsWith(":group"))[1]).goal,
+    JSON.parse((await stored(app)).find(([key]) => key.endsWith(":group"))[1])
+      .goal,
     200,
   );
   assert.equal(
-    JSON.parse(stored(app).find(([key]) => key.endsWith(":subject"))[1]).goal,
+    JSON.parse((await stored(app)).find(([key]) => key.endsWith(":subject"))[1])
+      .goal,
     100,
   );
   assert.match(
@@ -1244,7 +1241,8 @@ test("ordinary cached expansion still commits its completed source and higher ta
   app.document.querySelector("[data-page-link='14']").click();
   await tick();
   assert.equal(
-    JSON.parse(stored(app).find(([key]) => key.endsWith(":subject"))[1]).goal,
+    JSON.parse((await stored(app)).find(([key]) => key.endsWith(":subject"))[1])
+      .goal,
     300,
   );
   assert.equal(app.document.querySelector("[data-page]").textContent, "14");
@@ -1406,7 +1404,7 @@ test("a failed shared higher cold target cannot be persisted as a lower target",
   fail100();
   await tick();
   assert.equal(
-    stored(app).some(([key]) => key.endsWith(":group")),
+    (await stored(app)).some(([key]) => key.endsWith(":group")),
     false,
   );
   assert.match(app.document.querySelector("[role=status]").textContent, /无效/);
@@ -1480,7 +1478,8 @@ test("a high all-page rejoins a source recovery before its lower target commits"
   assert.deepEqual(app.scrolls, scrolls);
   assert.equal(app.document.activeElement.href, link.href);
   assert.equal(
-    JSON.parse(stored(app).find(([key]) => key.endsWith(":group"))[1]).goal,
+    JSON.parse((await stored(app)).find(([key]) => key.endsWith(":group"))[1])
+      .goal,
     300,
   );
 });
@@ -1538,7 +1537,8 @@ test("all retains the whole snapshot until a shared source's higher target settl
     oldList,
   );
   assert.equal(
-    JSON.parse(stored(app).find(([key]) => key.endsWith(":group"))[1]).goal,
+    JSON.parse((await stored(app)).find(([key]) => key.endsWith(":group"))[1])
+      .goal,
     200,
   );
 });

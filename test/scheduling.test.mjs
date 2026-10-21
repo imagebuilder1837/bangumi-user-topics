@@ -151,6 +151,8 @@ test("a switched foreground stream starts before background continuation", async
   await tick();
   app.window.location.hash = "#posts/subject";
   app.window.dispatchEvent(new app.window.HashChangeEvent("hashchange"));
+  // A stream becomes eligible for network scheduling after its cache read.
+  await tick();
   release();
   await tick();
   assert.deepEqual(
