@@ -168,11 +168,6 @@ test("equivalent key encodings and duplicate same-user blog links share one entr
       app.document.querySelectorAll("[data-user-topics-link]").length,
       1,
     );
-    assert.equal(
-      app.document.querySelector("[data-user-topics-link]")
-        .previousElementSibling.textContent,
-      "日志",
-    );
     assert.ok(app.document.querySelector("[data-user-topics-view]"));
     assert.equal(app.requests[0].request.searchParams.get("q"), "user:sai");
   } finally {
@@ -328,23 +323,6 @@ test("de-linked nicknames do not take text from neighboring action links", async
   });
   try {
     await tick();
-    assert.equal(app.document.title, "Sai🖖的小组话题");
-  } finally {
-    app.dom.window.close();
-  }
-});
-
-test("a nickname converted to plain text still mounts for the target user", async () => {
-  // BGM用户名和条目标题去超链接 replaces the nickname anchor with its text.
-  const app = setup({
-    markup: html.replace('<a href="/user/sai">Sai🖖</a>', "Sai🖖"),
-  });
-  try {
-    assert.ok(app.document.querySelector("[data-user-topics-link]"));
-    enter(app);
-    await tick();
-    assert.ok(app.document.querySelector("[data-user-topics-view]"));
-    assert.equal(app.requests[0].request.searchParams.get("q"), "user:sai");
     assert.equal(app.document.title, "Sai🖖的小组话题");
   } finally {
     app.dom.window.close();

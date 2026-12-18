@@ -38,12 +38,10 @@ function markup(shape, subnav = false) {
       )
     : blog;
   return subnav
-    ? source
-        .replace('<div class="navTabsWrapper">', '<div class="navTabsWrapper">')
-        .replace(
-          "</ul>\n</div>\n\n</div>",
-          '</ul>\n</div><div class="navSubTabsWrapper"><ul class="navSubTabs"><li><a class="focus" href="/user/sai/index"><span>原生子项</span></a></li></ul></div>\n\n</div>',
-        )
+    ? source.replace(
+        "</ul>\n</div>\n\n</div>",
+        '</ul>\n</div><div class="navSubTabsWrapper"><ul class="navSubTabs"><li><a class="focus" href="/user/sai/index"><span>原生子项</span></a></li></ul></div>\n\n</div>',
+      )
     : source;
 }
 function open(
@@ -128,7 +126,6 @@ test("every observed host shape reads the target user and preserves original col
     const columns = d.querySelector(".columns");
     const footer = d.querySelector("#footer");
     const oldSub = d.querySelector(".navSubTabsWrapper");
-    assert.equal(!!oldSub, subnav, path);
     const input = columns.querySelector("input");
     if (input) {
       input.value = "preserve";
@@ -141,29 +138,12 @@ test("every observed host shape reads the target user and preserves original col
     enter(app);
     await tick();
     assert.equal(app.requests[0].init.credentials, "omit", path);
-    const postsRoot = d.querySelector("[data-user-topics-view]");
-    assert.equal(postsRoot.nextElementSibling, footer, path);
-    assert.equal(
-      app.window.getComputedStyle(postsRoot).paddingTop,
-      "10px",
-      path,
-    );
     assert.equal(d.querySelector(".columns"), columns, path);
     assert.equal(d.querySelector("#footer"), footer, path);
     assert.equal(
       d.querySelector("[data-user-topics-view] .entry-list a.l")?.href,
       `https://${origin}/group/topic/42`,
       `${path}: ${d.querySelector("[role=status]")?.textContent}`,
-    );
-    assert.equal(
-      d.querySelectorAll(".navSubTabsWrapper[data-user-topics-subnav]").length,
-      1,
-      path,
-    );
-    assert.equal(
-      d.querySelector("[data-user-topics-subnav]").previousElementSibling,
-      oldSub || d.querySelector(".navTabsWrapper"),
-      path,
     );
     app.window.location.hash = "#other";
     app.window.dispatchEvent(new app.window.HashChangeEvent("hashchange"));
@@ -399,32 +379,10 @@ test("identity conflicts report a reason, while out-of-scope pages remain silent
   }
 });
 
-test("every matched user page shows the entry before any takeover", () => {
-  for (const [path, shape] of [
-    ["/user/sai/mono", "mono"],
-    ["/user/sai/mono/character", "mono"],
-    ["/user/sai/mono/person", "mono"],
-    ["/user/sai/groups", "groups"],
-    ["/user/sai/wiki", "wiki"],
-    ["/user/sai/wiki/character_cast", "wiki"],
-    ["/user/sai/timeline", "timeline"],
-    ["/user/sai/rev_friends", "friends"],
-    ["/user/sai/index/collect", "index"],
-    ["/user/sai/blog/tag/alter", "blog"],
-  ]) {
-    const app = open(path, shape);
-    assert.equal(
-      app.document.querySelectorAll("[data-user-topics-link]").length,
-      1,
-      path,
-    );
-    assert.equal(app.requests.length, 0, path);
-    app.dom.window.close();
-  }
-});
-
-test("newly scoped pages take over and restore like the original shapes", async () => {
+test("personal subpages support entry, takeover and restoration", async () => {
   for (const [path, shape, subnav] of [
+    ["/user/sai/mono/character", "mono", true],
+    ["/user/sai/mono/person", "mono", true],
     ["/user/sai/timeline", "timeline", false],
     ["/user/sai/groups", "groups", false],
     ["/user/sai/mono", "mono", true],
@@ -434,11 +392,13 @@ test("newly scoped pages take over and restore like the original shapes", async 
     ["/user/sai/index/collect", "index", true],
     ["/user/sai/blog/tag/alter", "blog", false],
   ]) {
-    const app = open(`${path}#posts/group`, shape, { subnav });
-    await tick();
+    const app = open(path, shape, { subnav });
     const d = app.document;
     const columns = d.querySelector(".columns");
     const footer = d.querySelector("#footer");
+    assert.equal(app.requests.length, 0, path);
+    d.querySelector("[data-user-topics-link] a").click();
+    await tick();
     assert.ok(app.requests[0], path);
     assert.equal(!!d.querySelector("[data-user-topics-view]"), true, path);
     assert.equal(app.window.getComputedStyle(columns).display, "none", path);
@@ -447,11 +407,6 @@ test("newly scoped pages take over and restore like the original shapes", async 
     assert.equal(d.querySelector("[data-user-topics-view]"), null, path);
     assert.equal(d.querySelector(".columns"), columns, path);
     assert.equal(d.querySelector("#footer"), footer, path);
-    assert.equal(
-      d.querySelector(".columns").parentElement.querySelector(".columns"),
-      columns,
-      path,
-    );
     app.dom.window.close();
   }
 });

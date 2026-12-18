@@ -4,24 +4,9 @@
 // @version      0.1.5
 // @description  在 Bangumi 用户页个人导航中增加“帖子”入口，查看该用户发起的小组话题、条目讨论与评论回复。
 // @author       imagebuilder1837
-// @match        https://bgm.tv/user/*
-// @match        https://bgm.tv/anime/list/*
-// @match        https://bgm.tv/book/list/*
-// @match        https://bgm.tv/music/list/*
-// @match        https://bgm.tv/game/list/*
-// @match        https://bgm.tv/real/list/*
-// @match        https://bangumi.tv/user/*
-// @match        https://bangumi.tv/anime/list/*
-// @match        https://bangumi.tv/book/list/*
-// @match        https://bangumi.tv/music/list/*
-// @match        https://bangumi.tv/game/list/*
-// @match        https://bangumi.tv/real/list/*
-// @match        https://chii.in/user/*
-// @match        https://chii.in/anime/list/*
-// @match        https://chii.in/book/list/*
-// @match        https://chii.in/music/list/*
-// @match        https://chii.in/game/list/*
-// @match        https://chii.in/real/list/*
+// @match        https://bgm.tv/*
+// @match        https://bangumi.tv/*
+// @match        https://chii.in/*
 // @run-at       document-end
 // @grant        none
 // @license      MIT
@@ -91,13 +76,52 @@
     return { ...base, ...boundaries[0], originalSub: originalSub || null };
   }
 
+  function isBangumi(location) {
+    return (
+      location.protocol === "https:" &&
+      ["bgm.tv", "bangumi.tv", "chii.in"].includes(location.hostname)
+    );
+  }
+
+  const userKey = /^[\p{L}\p{N}_-]+$/u;
+
+  function blogLinks(nav, origin) {
+    const links = nav.querySelectorAll(
+      ":scope > li:not([data-user-topics-link]) > a[href]",
+    );
+    return [...links].filter(
+      (a) => a.origin === origin && /^\/user\/[^/]+\/blog\/?$/.test(a.pathname),
+    );
+  }
+
+  function blogUser(link) {
+    return decodeURIComponent(link.pathname.split("/")[2]);
+  }
+
+  function insertAvatarEntry({ document, location }) {
+    if (!isBangumi(location)) return;
+    const menu = document.querySelector("#headerNeue2 #badgeUserPanel");
+    if (!menu || menu.querySelector("[data-user-topics-avatar]")) return;
+    const blogs = blogLinks(menu, location.origin);
+    if (!blogs.length) return;
+    let user;
+    try {
+      user = blogUser(blogs[0]);
+      if (!userKey.test(user) || blogs.some((a) => blogUser(a) !== user))
+        return;
+    } catch {
+      return;
+    }
+    const link = document.createElement("a");
+    link.dataset.userTopicsAvatar = "";
+    link.textContent = "帖子";
+    link.href = new URL(`/user/${user}#posts`, location.origin);
+    blogs[0].after(" ", link);
+  }
+
   function inspectEntry(window) {
     const { document, location } = window;
-    if (
-      !["bgm.tv", "bangumi.tv", "chii.in"].includes(location.hostname) ||
-      location.protocol !== "https:"
-    )
-      return null;
+    if (!isBangumi(location)) return null;
     const userMatch = userPath.exec(location.pathname);
     const collectionMatch = collectionPath.exec(location.pathname);
     if (!userMatch && !collectionMatch) return null;
@@ -115,32 +139,11 @@
     } catch {
       return fail("页面中的用户 key 无法解码。");
     }
-    if (!user || !/^[\p{L}\p{N}_-]+$/u.test(user))
-      return fail("页面中的用户 key 不适用于用户查询。");
-    const blogs = [...nav.querySelectorAll(":scope > li > a[href]")].filter(
-      (anchor) => {
-        if (anchor.parentElement.hasAttribute("data-user-topics-link"))
-          return false;
-        try {
-          const url = new URL(anchor.href);
-          return (
-            url.origin === location.origin &&
-            /^\/user\/[^/]+\/blog\/?$/.test(url.pathname)
-          );
-        } catch {
-          return false;
-        }
-      },
-    );
+    if (!userKey.test(user)) return fail("页面中的用户 key 不适用于用户查询。");
+    const blogs = blogLinks(nav, location.origin);
     if (!blogs.length) return fail("个人导航中未找到目标用户的日志链接。");
     try {
-      if (
-        blogs.some(
-          (anchor) =>
-            decodeURIComponent(new URL(anchor.href).pathname.split("/")[2]) !==
-            user,
-        )
-      )
+      if (blogs.some((a) => blogUser(a) !== user))
         return fail("个人导航中的日志链接与页面目标用户身份冲突。");
     } catch {
       return fail("个人导航中的日志链接用户 key 无法解码。");
@@ -204,7 +207,6 @@
   function createHostView(window, host) {
     const { document } = window;
     const style = document.createElement("style");
-    style.dataset.userTopicsStyle = "";
     style.textContent = css;
     let root = null,
       subnav = null,
@@ -1584,6 +1586,7 @@
     { fetch = window.fetch.bind(window), timers, cacheTimers } = {},
   ) {
     const { document } = window;
+    insertAvatarEntry(window);
     const entryHost = inspectEntry(window);
     if (!entryHost) return;
     if (entryHost.failure) {

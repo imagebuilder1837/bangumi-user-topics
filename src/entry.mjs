@@ -1,4 +1,9 @@
-import { inspectEntry, verifyTakeover, createHostView } from "./host-view.mjs";
+import {
+  insertAvatarEntry,
+  inspectEntry,
+  verifyTakeover,
+  createHostView,
+} from "./host-view.mjs";
 import { createSearchEncore } from "./search-encore.mjs";
 import { createTopicFeed } from "./topic-feed.mjs";
 import { createTopicCache } from "./topic-cache.mjs";
@@ -18,6 +23,7 @@ export function start(
   { fetch = window.fetch.bind(window), timers, cacheTimers } = {},
 ) {
   const { document } = window;
+  insertAvatarEntry(window);
   const entryHost = inspectEntry(window);
   if (!entryHost) return;
   if (entryHost.failure) {

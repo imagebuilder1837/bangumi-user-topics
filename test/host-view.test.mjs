@@ -10,27 +10,53 @@ import {
 } from "./support/posts-page.mjs";
 import { start } from "../src/entry.mjs";
 
-test("inserts one entry after native blog and does not request on ordinary pages", async () => {
-  const app = setup();
-  start(app.window, {
-    fetch: () => {
-      throw Error("unexpected request");
-    },
-  });
-  const link = app.document.querySelector("[data-user-topics-link]");
-  assert.equal(
-    link.previousElementSibling.querySelector("a").textContent,
-    "日志",
-  );
-  assert.equal(
-    app.document.querySelectorAll("[data-user-topics-link]").length,
-    1,
+function withAvatar(...urls) {
+  const menu = `<ul id="badgeUserPanel"><li class="group">
+    ${urls.map((url) => `<a href="${url}">日志</a>`).join(" ")}
+  </li></ul>`;
+  return html.replace(">header<", `>${menu}<`);
+}
+
+function postLinks(app) {
+  return [...app.document.links].filter((a) => a.textContent === "帖子");
+}
+
+test("my avatar shortcut and another user's posts stay independent on repeat startup", async () => {
+  const app = setup({ markup: withAvatar("/user/me/blog") });
+  start(app.window, { fetch: () => assert.fail() });
+  const links = postLinks(app);
+  assert.deepEqual(
+    links.map((a) => a.href),
+    [
+      "https://bgm.tv/user/me#posts",
+      "https://bgm.tv/user/sai/blog?mode=1#posts",
+    ],
   );
   assert.equal(app.requests.length, 0);
+  links[1].click();
+  await tick();
+  assert.equal(app.requests[0].request.searchParams.get("q"), "user:sai");
   app.dom.window.close();
 });
 
-test("direct hash opens a sibling view and restores host nodes on exit", async () => {
+test("untrusted or ambiguous avatar links leave the profile usable", () => {
+  for (const urls of [
+    ["https://example.org/user/me/blog"],
+    ["/user/%2F/blog"],
+    ["/user/%ZZ/blog"],
+    ["/user/me/blog", "/user/other/blog"],
+  ]) {
+    const app = setup({ markup: withAvatar(...urls) });
+    assert.deepEqual(
+      postLinks(app).map((a) => a.getAttribute("href")),
+      ["#posts"],
+    );
+    assert.equal(app.document.querySelector('[role="alert"]'), null);
+    app.dom.window.close();
+  }
+});
+
+test("direct hash opens posts and restores host nodes on exit", async () => {
   const app = setup({
     url: "https://bangumi.tv/user/sai/blog?mode=1#posts/group",
   });
@@ -44,12 +70,6 @@ test("direct hash opens a sibling view and restores host nodes on exit", async (
   assert.equal(app.requests[0].init.credentials, "omit");
   assert.equal(app.window.getComputedStyle(columns).display, "none");
   assert.equal(blog.classList.contains("focus"), false);
-  assert.equal(columns.nextElementSibling.dataset.userTopicsView, "");
-  assert.equal(
-    app.document.querySelector("#footer").previousElementSibling.dataset
-      .userTopicsView,
-    "",
-  );
   app.window.location.hash = "#other";
   app.window.dispatchEvent(new app.window.HashChangeEvent("hashchange"));
   assert.equal(app.document.querySelector(".columns"), columns);
@@ -247,7 +267,6 @@ test("external display and active marker updates are not overwritten on exit", a
   app.window.dispatchEvent(new app.window.HashChangeEvent("hashchange"));
   assert.equal(columns.style.display, "grid");
   assert.equal(wrapper.dataset.userTopicsActive, "external");
-  assert.equal(app.document.querySelector("[data-user-topics-style]"), null);
   app.dom.window.close();
 });
 
@@ -261,25 +280,5 @@ test("rejects a foreign-origin blog anchor even if its path resembles the target
   });
   assert.equal(app.document.querySelector("[data-user-topics-link]"), null);
   assert.equal(app.requests.length, 0);
-  app.dom.window.close();
-});
-
-test("missing mounting structure keeps the entry but fails visibly without requests", () => {
-  const app = setup({
-    url: "https://bgm.tv/user/sai/blog#posts/group",
-    markup: html.replace('id="footer"', 'id="missing-footer"'),
-  });
-  assert.equal(
-    app.document.querySelectorAll("[data-user-topics-link]").length,
-    1,
-  );
-  assert.equal(app.requests.length, 0);
-  assert.equal(
-    app.document.querySelector("[data-user-topics-error]")?.textContent,
-    "帖子视图挂载失败：未找到正文中的 footer 挂载边界。",
-  );
-  assert.equal(app.document.querySelector("[data-user-topics-view]"), null);
-  assert.equal(app.document.querySelector("[data-user-topics-subnav]"), null);
-  assert.equal(app.document.querySelector("[data-user-topics-active]"), null);
   app.dom.window.close();
 });

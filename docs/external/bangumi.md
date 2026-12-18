@@ -3,6 +3,11 @@
 > 本文是对 Bangumi 生产页面 DOM/CSS 的环境知识总结，供理解与开发共享，避免重新调研。
 > 证据来源：2026-09-27 匿名 curl 生产页面与原站 CSS（`https://bgm.tv/css/dist/bangumi.min.css?r771`），以及用户浏览器 DOM 采样补齐 chii.in 关键结构。静态分析**不证明**登录态、其他组件运行态或视觉呈现；若实时页面与本文冲突，以实时页面为准并更新本文。
 
+## 头像菜单与站内组件
+
+- bgm.tv 登录态的首页、小组话题、本人日志和他人主页的服务端 HTML 均包含 `#headerNeue2 #badgeUserPanel`。个人栏目链接是同一 `li.group` 下的直属 `a`，其中日志指向登录用户的同源 `/user/{key}/blog`，后接人物、目录。原站以行内块排列链接，链接间空白参与排版。
+- [站内组件加载器](https://bgm.tv/min/g=js?r785) 的 `chiiLib.widget.loader` 按当前 URL 和脚本头的 `@match`、`@include`、`@exclude` 判断脚本是否执行。站内安装与脚本管理器安装都受匹配范围约束。
+
 ## 一级导航（个人导航）
 
 - 限定在 `#headerProfile .navTabs`；不应使用全站第一个任意 `.navTabs` 或按子节点序号定位。
