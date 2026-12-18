@@ -28,6 +28,8 @@ export function verifyTakeover(window) {
         window.Node.DOCUMENT_POSITION_FOLLOWING
       ),
   );
+  // Other extensions can add content outside .columns. The footer bounds
+  // the whole content area across these layouts (ADR 0004).
   const boundaries = mains.flatMap((main) =>
     [...main.querySelectorAll(":scope > #footer")].map((footer) => ({
       main,

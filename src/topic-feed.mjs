@@ -117,6 +117,8 @@ export function createTopicFeed(
     for (const kind of requiredKinds(category)) {
       for (const item of sources[kind].rows) {
         if (!ignoreFreeze && view.excluded.has(item.key)) continue;
+        // A jump can freeze a later page first. Rows already received for
+        // skipped pages are unseen, not late arrivals.
         if (
           !ignoreFreeze &&
           boundary &&
@@ -144,6 +146,8 @@ export function createTopicFeed(
         .map((item) => [item.key, item]),
     );
     const exhausted = required.every((kind) => sources[kind].exhausted);
+    // Either source could supply the entire merged prefix. Extra rows from
+    // one cannot make up for missing rows from the other.
     const depth = Math.min(
       entries.length,
       ...required.map((kind) =>

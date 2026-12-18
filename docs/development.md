@@ -1,25 +1,15 @@
 # 开发与交付
 
-本文只记录开发环境、构建与交付流程。行为约束见 [`spec/`](spec/)；维护源定位见 [`module-guide.md`](module-guide.md)；userscript 元数据审批规则见 [`agents/metadata.md`](agents/metadata.md)。
+## 环境与调试
 
-## 文档地图
+在仓库根目录用 Node.js 和 npm 运行 `npm ci`。从[架构与维护源](architecture.md)定位改动入口。
 
-- `GLOSSARY.md` — 领域术语表
-- `spec/` — 帖子的持久行为规格（路由/宿主接管、数据流/调度、视图/交互）
-- `external/` — 外部环境事实（Bangumi 宿主页、SearchEncore API），以线上为准
-- `adr/` — 重大决策记录
+- 用 `node --test test/host-view.test.mjs` 这类命令单独复现行为。页面测试从 `test/support/posts-page.mjs` 启动应用，使用 jsdom 模拟宿主、fake-indexeddb 模拟跨文档持久化。真实布局、扩展共存与跨域访问在浏览器中验证。
+- 用 `npm run build` 生成 `src/index.user.js`，在脚本管理器中安装该文件。在支持的用户页检查普通访问、直接打开 `#posts`、切换分类和退出恢复；用网络面板区分缓存核验、分页和重试请求。
 
-## 环境与脚本
+## 交付
 
-- 测试使用 Node 内置 `node:test`；DOM 行为使用 jsdom，IndexedDB 边界使用 fake-indexeddb。测试按维护源职责组织，交付测试检查构建后的 userscript。
-- 项目脚本：`npm run build`、`npm run format`、`npm run format:check`、`npm run test`、`npm run check`。
-- 每次提交前在最终变更状态运行 `npm run check`；失败修复后重新运行。不得声称未运行的检查已通过。
-- 提交信息遵循 Conventional Commits，例如 `feat(feed): merge group and subject topics`。
-
-## 构建与交付
-
-- 构建生成可安装的单文件 userscript（`src/index.user.js`）；不手工编辑生成文件的 header，metadata 模板的变更规则见 `agents/metadata.md`。
-- 构建后检查交付 artifact：无开发期 import、可在目标页面初始化、metadata 与获批值一致。构建不等于发布、提交或打 tag。
+`npm run check` 会将现有交付文件与内存构建结果逐字比较，再运行完整测试。若报告生成物过期，先核对[元数据审批范围](agents/metadata.md)，重新构建后检查差异并再次验证。确认单文件可独立初始化、没有开发期 import，且脚本头与获批字段一致。发布和打标签另行授权。
 
 ## 新增宿主页面或外部集成前的最小验证
 
@@ -27,4 +17,4 @@
 
 1. **API 行为**：用真实参数请求目标服务，确认筛选指令、排序顺序、分页钳制与响应 envelope 的实际表现；契约文档与部署实测冲突时，以实测为准并更新 `external/` 对应文档。
 2. **CORS**：从 Bangumi 页面上下文用普通 `fetch()` 验证可读性。若被 CORS 阻止，报告结果和所需权限；未经明确批准，不得为解决 CORS 修改 `@grant`、`@connect` 等元数据。
-3. **页面结构**：检查候选页面的导航锚点、focus 所在节点、正文容器、列表与分页样式；只有观察到的实时 DOM 能支撑实现后，才固定 selector 和交互假设。若结构无法安全挂载，按 `spec/host-view.md` 的激活校验语义不接管。
+3. **页面结构**：检查候选页面的导航锚点、focus 所在节点、正文容器、列表与分页样式；只有观察到的实时 DOM 能支撑实现后，才固定 selector 和交互假设。若结构无法安全挂载，保留原页面，参见[接管边界的取舍](adr/0004-footer-boundary-takeover.md)。

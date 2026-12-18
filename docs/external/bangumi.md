@@ -52,7 +52,7 @@
 - 日志正文：`.flex-center-v > h2.title`；列表 `#entry_list.entry-list > .item.clearit > .entry`；标题 `h2.title > a.l`；元信息 `.tools > .time`，日期及 `a.l` 回复链接都位于该容器内。
 - 原站分页：`.page_inner` 内使用 `strong.p_cur`（当前页）与 `a.p`（页码链接）。`a.p` 是带标签约束的选择器，把 p class 贴到 button 不能获得等价外观；复用视觉即可，不复制服务端 `?page=` 链接行为。
 - 原站 `.flex-center-v` 提供左右分列的 flex 布局；`small.grey` 是 10px、`#999` 的灰字。站内按钮样式选择器是 `a.chiiBtn`（包含暗色与 hover 规则），不是 `button.chiiBtn`；`small.grey a` 会覆盖嵌套链接的字号与颜色，按钮须作为灰字元素的兄弟节点。上述选择器据同一份公开 CSS 核对。
-- 分页基线：日志页每页 10 条；收藏列表每页 24 条（原站事实；本项目选定每页 10 条，见 `../spec/ui.md`）。
+- 分页基线：日志页每页 10 条；收藏列表每页 24 条。
 - 侧栏内容：日志侧栏含日志标签，收藏侧栏含收藏统计/标签，首页侧栏另有独立内容。
 
 ## CSS 复用要点
@@ -62,7 +62,7 @@
 - 原生 `.entry-list .content > a` 可承接纯文本摘要及暗色/窄屏颜色；桌面 max-height 为73px，640px以下54px，超出隐藏，并非保证出现省略号的 line-clamp。完整讨论楼层样式依赖头像和嵌套缩进，不适合直接套在摘要卡上。
 - 暗色由 `html[data-theme=dark]` 及原站颜色变量覆盖；窄屏按原站 media 规则适配，无需自建主题体系。
 - 布局：通用桌面主布局约 1000px；首页（mainXL）为可伸缩主副栏，日志/目录另有 `columns-center`（主列最大 750px、侧栏 220px）。好友与具体收藏列表没有 mainXL 布局。
-- **非 mainXL 页面在 641–999px 视口仍有 1000px 祖先最小宽度**（`#wrapperNeue`/`#headerNeue2`）：仅设置自有根宽度无法跨入口一致，这就是项目侧有限几何覆盖的依据（见 `../spec/host-view.md`）。
+- **非 mainXL 页面在 641–999px 视口仍有 1000px 祖先最小宽度**（`#wrapperNeue`/`#headerNeue2`），仅设置子节点宽度无法消除祖先最小宽度。
 - 样式含显式 `display: flex`：设置 `hidden` 属性不必然压过作者样式，需用限定到自有身份/状态标记的可靠隐藏机制。
 - 简单规则摘录会丢失 media 层级，不能单独用于判断实际级联；宽度结论以原站 CSS 为准（jsdom 无真实布局）。
 
@@ -76,7 +76,6 @@
 ## 扩展共存
 
 - 原站 `/user/{key}/rev_friends` 的 SSR 导航将好友标为 focus 且不提供反向好友 tab；`bangumi-reverse-friends-nav` 会在运行时插入该项并转移 focus。
-- 本项目进入帖子时的 focus 移交因此必须覆盖“其他扩展创建的已选中顶层导航项”（见 `../spec/host-view.md`），退出按所有权规则恢复。
 - `bangumi-friend-tag` 在 `.columns` 内部插入 `#friendTagPanelColumn` 面板列；`bangumi-friend-sorter` 在 `.columns` 之前插入排序条。两者均不影响接管（footer 边界规则，见 ADR-0004），且在帖子视图活动期间被一并隐藏，退出时原样恢复。
 
 ## 证据等级

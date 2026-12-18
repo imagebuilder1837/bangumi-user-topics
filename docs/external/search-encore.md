@@ -72,5 +72,3 @@ TopicHit 没有 excerpt/content/body，搜索参数也没有正文展开契约�
 - hidden topics 使用 include:blocked；默认 NSFW 政策及回复逐来源的可见性规则没有完整保证。索引完整性、删除同步和镜像时效均未知。
 - 所属小组链接 `/group/{parentID}` 不加尾斜杠（人工观察带尾斜杠空白）；所属条目链接 `/subject/{parentID}`。显示名不能替代数字ID。
 - 2026-09 topics 从三域页面上下文用普通 `fetch(..., {credentials: "omit"})` 均可读；2026-10-02 无头 Chromium 的 bgm.tv、bangumi.tv 实际用户页中，replies同样得到200及可读JSON，无需特权请求。chii.in 的后续验证约定见 [`bangumi.md`](bangumi.md#域名差异chiiin)。
-
-保守的项目侧分页、缓存与调度约束只在 [`../spec/feed.md`](../spec/feed.md) 维护。

@@ -1,27 +1,33 @@
 # Repository instructions
 
-## Always-on constraints
+## Project constraints
 
-- Preserve Bangumi's host DOM and runtime state; do not replace the host page body. See `docs/spec/host-view.md` before changing page integration.
-- For UI styling, first check for and reuse applicable Bangumi-native CSS. Write custom CSS only when no native style fits; notify the human about the gap and the custom CSS being added.
-- Userscript metadata and version fields are human-managed; require explicit, per-field approval before changing them. See `docs/agents/metadata.md`.
-- Issue writes are read-only by default; write only when explicitly requested or authorized by a relevant skill. See `docs/agents/issue-tracker.md`.
-- Use Conventional Commits. Before a commit, run `npm run check` on the final change state; see `docs/development.md` for the workflow.
+- Preserve Bangumi's host DOM and runtime state.
+- For UI styling, reuse applicable Bangumi-native CSS first. When custom CSS is necessary, notify the human about the gap and the styles being added.
+- Userscript metadata and version fields require explicit per-field approval. See `docs/agents/metadata.md`.
+- `src/index.user.js` is generated. Locate maintained sources through `docs/architecture.md`.
+- Use Conventional Commits. Run `npm run check` on the final change state before committing.
 
-## Task-specific guides
+## Documentation
 
-- Before SearchEncore, route, or user-page UI implementation, follow the constraints in `docs/spec/` (data and scheduling semantics in `spec/feed.md`, view behavior in `spec/ui.md`).
-- For code changes, use `docs/module-guide.md` to locate maintained sources. `src/index.user.js` is generated; do not load the entire artifact by default.
+Read and maintain relevant documentation as its knowledge is used or changed. Create files when actual knowledge exists:
+
+- `README.md`: modify only when explicitly requested by the user.
+- `docs/user/`: extended user documentation beyond `README.md`.
+- `docs/product.md`: product positioning, mental model, design principles, and explicit non-goals.
+- `docs/architecture.md`: overall architecture, module responsibilities, code entry points, and key runtime flows.
+- `docs/development.md`: environment setup, build, and debug guide (omit pinned dependency versions).
+- `docs/external/`: reusable investigated facts about external systems.
+
+## Work Records
+
+Change-specific decision records and multi-session execution progress live on the project's issue tracker. Modify it only when explicitly requested by the user or within an authorized skill workflow.
 
 ## Agent skills
 
 ### Issue tracker
 
-Issues are tracked in GitHub Issues via `gh`; issue writes are read-only by default. See `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-Use the default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, and `wontfix`. See `docs/agents/triage-labels.md`.
+Issues are tracked in GitHub Issues via `gh`. See `docs/agents/issue-tracker.md`.
 
 ### Domain docs
 

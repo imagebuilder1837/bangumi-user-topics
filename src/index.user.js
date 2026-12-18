@@ -63,6 +63,8 @@
           window.Node.DOCUMENT_POSITION_FOLLOWING
         ),
     );
+    // Other extensions can add content outside .columns. The footer bounds
+    // the whole content area across these layouts (ADR 0004).
     const boundaries = mains.flatMap((main) =>
       [...main.querySelectorAll(":scope > #footer")].map((footer) => ({
         main,
@@ -915,6 +917,8 @@
       for (const kind of requiredKinds(category)) {
         for (const item of sources[kind].rows) {
           if (!ignoreFreeze && view.excluded.has(item.key)) continue;
+          // A jump can freeze a later page first. Rows already received for
+          // skipped pages are unseen, not late arrivals.
           if (
             !ignoreFreeze &&
             boundary &&
@@ -942,6 +946,8 @@
           .map((item) => [item.key, item]),
       );
       const exhausted = required.every((kind) => sources[kind].exhausted);
+      // Either source could supply the entire merged prefix. Extra rows from
+      // one cannot make up for missing rows from the other.
       const depth = Math.min(
         entries.length,
         ...required.map((kind) =>
